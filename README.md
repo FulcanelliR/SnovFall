@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Snovfall.jpg" alt="FunnelWeb Tool Cover Art" width="100%" />
+  <img src="Snovfall.jpg" alt="SnovFall Cover Art" width="100%" />
 </p>
 
 # SnovFall
@@ -67,14 +67,14 @@ export SNOV_CLIENT_SECRET=your_client_secret
 
 Alternatively, pass them on the command line with `--client-id` and
 `--client-secret`. If neither is available, the tool exits with an error rather
-than making any calls.
+than making any calls. Passing the secret on the command line can leave it in shell history and process listings, so prefer the environment variables.
 
 ---
 
 ## Usage
 
 ```bash
-python snov_emails.py DOMAIN [options]
+python SnovFall.py DOMAIN [options]
 ```
 
 `DOMAIN` is the company domain you want emails for, e.g. `example.com`.
@@ -83,7 +83,7 @@ By default the tool runs in **ask** mode: it looks up the domain, prints the
 estimated cost of each option, and prompts you to choose. For example:
 
 ```bash
-python snov_emails.py acme.com
+python SnovFall.py acme.com
 ```
 
 produces something like:
@@ -183,6 +183,7 @@ To limit spend, use `--max-prospects` or `--max-pages`, or start with
 - The free count endpoint (`--free-estimate`) does not work for webmail domains
   and cannot provide a prospect count for the validated estimate.
 - Each async task is polled for up to 60 seconds before the tool gives up on it.
+- If a domain has no prospects or emails, the tool prints a message and exits without writing a CSV file.
 - Network or API errors surface as a clear message and a non-zero exit code;
   interrupting with Ctrl-C exits cleanly.
 
