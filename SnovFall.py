@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-snov_emails.py — CLI tool to pull emails for a client's domain from the Snov.io
+SnovFall.py — CLI tool to pull emails for a client's domain from the Snov.io
 Domain Search API, with a cost estimate (in credits) shown BEFORE anything is
 charged, and a choice between:
 
