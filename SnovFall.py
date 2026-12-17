@@ -98,30 +98,43 @@ def _auth_headers(token: str) -> dict:
 # ----------------------------------------------------------------------------
 # Generic polling helper for start/result endpoints
 # ----------------------------------------------------------------------------
+IN_PROGRESS_STATUSES = ("in_progress", "pending", "processing")
+
+
+def _debug(label: str, url: str, body) -> None:
+    """Print raw API responses to stderr when SNOV_DEBUG is set (no secrets:
+    the token is never printed)."""
+    if os.environ.get("SNOV_DEBUG"):
+        print(f"[debug {label}] {url}\n  {body}", file=sys.stderr)
+
+
+def _is_finished(data: dict) -> bool:
+    """True when a result response is final and should be returned as-is.
+    A 'data' key that is present but empty means the search finished with no
+    results, so it counts as finished."""
+    status = data.get("status")
+    if status in IN_PROGRESS_STATUSES:
+        return False          # explicitly still working
+    if status:
+        return True           # "completed" or any other set status
+    # No status at all: finished only if a data key or next-page link exists.
+    return "data" in data or _extract_next_url(data) is not None
+
+
 def _poll_result(result_url: str, token: str) -> dict:
-    """Poll a GET result endpoint until status is completed (or timeout)."""
+    """Poll a GET result endpoint until it is finished (or timeout)."""
     deadline = time.time() + POLL_TIMEOUT
     while True:
         resp = requests.get(result_url, headers=_auth_headers(token))
         if resp.status_code != 200:
             raise SnovError(f"Result request failed ({resp.status_code}): {resp.text}")
         data = resp.json()
-        status = data.get("status")
-        # Explicitly completed -> done.
-        if status == "completed":
+        _debug("poll", result_url, data)
+        if _is_finished(data):
             return data
-        # Still working, OR a result task that hasn't populated yet (status
-        # missing/empty and no data yet). Keep polling until the deadline.
-        still_working = status in ("in_progress", "pending", "processing")
-        not_ready_yet = (status in (None, "")) and not data.get("data") \
-            and not _extract_next_url(data)
-        if still_working or not_ready_yet:
-            if time.time() > deadline:
-                raise SnovError(f"Timed out waiting for result at {result_url}")
-            time.sleep(POLL_INTERVAL)
-            continue
-        # Unknown but non-error status, or data is present -> return it.
-        return data
+        if time.time() > deadline:
+            raise SnovError(f"Timed out waiting for result at {result_url}")
+        time.sleep(POLL_INTERVAL)
 
 
 def _extract_next_url(body: dict) -> Optional[str]:
@@ -175,6 +188,7 @@ def _start_and_result(start_url: str, params: dict, token: str) -> dict:
     if resp.status_code not in (200, 201, 202):
         raise SnovError(f"Start request failed ({resp.status_code}): {resp.text}")
     body = resp.json()
+    _debug("start", start_url, body)
     result_url = _extract_result_url(body)
     if not result_url:
         task_hash = body.get("task_hash") or body.get("meta", {}).get("task_hash")
@@ -209,17 +223,21 @@ def get_company_info(domain: str, token: str) -> dict:
 
 
 def summarize_counts(company_data: dict) -> dict:
-    meta = company_data.get("meta", {})
+    # 'meta' and 'data' may be null, or 'data' may be a list when a domain has
+    # no results, so check the types instead of calling .get() blindly.
+    meta = company_data.get("meta") or {}
+    data = company_data.get("data")
+    name = data.get("company_name") if isinstance(data, dict) else None
     return {
-        "prospects_count": meta.get("prospects_count", 0),
-        "emails_count": meta.get("emails_count", 0),
-        "generic_contacts_count": meta.get("generic_contacts_count", 0),
-        "company_name": company_data.get("data", {}).get("company_name", domain_of(company_data)),
+        "prospects_count": meta.get("prospects_count") or 0,
+        "emails_count": meta.get("emails_count") or 0,
+        "generic_contacts_count": meta.get("generic_contacts_count") or 0,
+        "company_name": name or domain_of(company_data),
     }
 
 
 def domain_of(company_data: dict) -> str:
-    return company_data.get("meta", {}).get("domain", "")
+    return (company_data.get("meta") or {}).get("domain", "")
 
 
 # ----------------------------------------------------------------------------
@@ -471,6 +489,14 @@ def main():
             else:
                 print("Cancelled. No further credits spent.")
                 return
+
+        # No results to fetch: stop before calling the retrieval API.
+        if mode == "validated" and prospects_n == 0:
+            print("No prospect profiles found for this domain. No credits spent.")
+            return
+        if mode == "all" and emails_n == 0:
+            print("No domain emails found for this domain. No credits spent.")
+            return
 
         if mode == "validated":
             est = args.max_prospects if args.max_prospects else validated_cost
