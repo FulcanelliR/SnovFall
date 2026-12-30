@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Snovfall.jpg" alt="SnovFall Cover Art" width="100%" />
+  <img src="Snovfall.webp" alt="SnovFall Cover Art" width="100%" />
 </p>
 
 # SnovFall
